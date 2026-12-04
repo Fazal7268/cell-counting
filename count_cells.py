@@ -54,24 +54,48 @@ def count_watershed(mask, min_distance=6):
     return len(np.unique(labels)) - 1, labels
 
 
-def compare_min_distance(values=(3, 6, 9, 12)):
-    """Evaluate watershed counting error across multiple min_distance settings."""
-    rng = np.random.default_rng(42)
-    rows = []
+def _evaluate_grid(min_distances=(3, 6, 9, 12), seed=42):
+    """Run baseline and min_distance comparisons over one shared synthetic dataset."""
+    rng = np.random.default_rng(seed)
+    baseline_rows = []
+    experiment_rows = []
 
     for n in (10, 25, 50, 80):
         for noise in (0.05, 0.15, 0.30):
             for trial in range(20):
                 mask = segment(make_image(n, noise, rng))
-                for min_dist in values:
-                    ws_count, _ = count_watershed(mask, min_distance=min_dist)
-                    err = abs(ws_count - n) / n * 100
-                    rows.append((n, noise, trial, min_dist, ws_count, err))
+                simple_count = count_simple(mask)
+                ws_default = None
 
-    exp_df = pd.DataFrame(
-        rows,
-        columns=["true", "noise", "trial", "min_distance", "watershed", "error_%"],
+                for min_dist in min_distances:
+                    ws_count, _ = count_watershed(mask, min_distance=min_dist)
+                    if min_dist == 6:
+                        ws_default = ws_count
+                    err = abs(ws_count - n) / n * 100
+                    experiment_rows.append((n, noise, trial, min_dist, ws_count, err))
+
+                if ws_default is None:
+                    ws_default, _ = count_watershed(mask, min_distance=6)
+                baseline_rows.append((n, noise, trial, simple_count, ws_default))
+
+    return (
+        pd.DataFrame(baseline_rows, columns=["true", "noise", "trial", "simple", "watershed"]),
+        pd.DataFrame(
+            experiment_rows,
+            columns=["true", "noise", "trial", "min_distance", "watershed", "error_%"],
+        ),
     )
+
+
+def main():
+    df, exp_df = _evaluate_grid()
+    for method in ("simple", "watershed"):
+        df[f"{method}_error_%"] = (df[method] - df["true"]).abs() / df["true"] * 100
+
+    df.to_csv("results.csv", index=False)
+    summary = df.groupby(["true", "noise"])[["simple_error_%", "watershed_error_%"]].mean().round(1)
+    print(summary.to_string())
+
     exp_df.to_csv("min_distance_results.csv", index=False)
     pivot = (
         exp_df.groupby(["true", "min_distance"])["error_%"]
@@ -81,28 +105,6 @@ def compare_min_distance(values=(3, 6, 9, 12)):
     )
     print("\nWatershed mean absolute error (%) by min_distance:")
     print(pivot.to_string())
-
-
-def main():
-    rng = np.random.default_rng(42)
-    rows = []
-
-    for n in (10, 25, 50, 80):
-        for noise in (0.05, 0.15, 0.30):
-            for trial in range(20):
-                mask = segment(make_image(n, noise, rng))
-                watershed_count, _ = count_watershed(mask)
-                rows.append((n, noise, trial, count_simple(mask), watershed_count))
-
-    df = pd.DataFrame(rows, columns=["true", "noise", "trial", "simple", "watershed"])
-    for method in ("simple", "watershed"):
-        df[f"{method}_error_%"] = (df[method] - df["true"]).abs() / df["true"] * 100
-
-    df.to_csv("results.csv", index=False)
-    summary = df.groupby(["true", "noise"])[["simple_error_%", "watershed_error_%"]].mean().round(1)
-    print(summary.to_string())
-
-    compare_min_distance()
 
     sample_img = make_image(50, 0.15, np.random.default_rng(1))
     sample_mask = segment(sample_img)

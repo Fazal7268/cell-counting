@@ -43,8 +43,11 @@ Cells are simple discs that can overlap almost completely. Parameters were not t
 separate data. Results say nothing about performance on real images. No machine learning is used.
 
 ## Run
-`pip install numpy scipy pandas matplotlib scikit-image`, then `python count_cells.py`
+`pip install -r requirements.txt`, then `python count_cells.py`
 (writes `results.csv`, `min_distance_results.csv`, and `example.png`).
+
+Run unit tests:
+`python -m unittest test_count_cells.py -v`
 
 ## Next
 Test on a labelled public microscopy dataset and compare with a learned model.
